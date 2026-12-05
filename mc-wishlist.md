@@ -1,8 +1,5 @@
-= sort new loader: compos, leagues, summary, teams, matches!; bring in good bits from parse-tidy
 - fix the individual report
-- handle hundred ball correctly
 = scorecard links in the multi-milestone/interesting innings lists
-= improve the match result predictor, use recorded result_applied_to
 - sort out filter vs display functions
 - tidy up column selection
 - tidy up column widths
@@ -24,9 +21,5 @@
  (did not bat      - )
 
 # bigdata notes
-no more list of players by club, so no files to go through. 
-Build a lookup using the matchplayers table. So E.players and E.playersNC are now Y.playersclub2 and Y.players2
-But that is now all using all years -- TODO add the year last played to the players tables
-TODO matchcompos - work out why this is used, can it be replaced?
 TODO why are there strange years in the new big ds?
-Looks to be a bit messy on the abandoned/cancelled frings, using the p-c code. Could fiddle if needed.
+Looks to be a bit messy on the abandoned/cancelled fringe, using the p-c coding

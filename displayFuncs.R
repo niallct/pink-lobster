@@ -415,6 +415,13 @@ D.batavg.sixcount <- function(df, cap) {  df %>%
     D.showtable(cap)
 }
 
+D.batavg.NOcount <- function(df, cap) {  df %>%
+    drop_na(NO) %>%
+    slice_max(NO, n = conf$default_list_length) %>%
+    select(all_of(H.buckthorn)) %>%
+    D.showtable(cap)
+}
+
 D.bat.carriedbat <- function(df, cap) {  df %>%
     filter(Pos %in% c("1", "2"), `How Out` == "not out", Res %in% c('W', 'L')) %>%
     arrange(desc(Runs)) %>%
@@ -797,14 +804,14 @@ D.bowl.nowkts <- function(df, cap) {  df %>%
 }
 
 D.bowl.allmaidens <- function(df, cap, min = 2) {  df %>%
-    filter(O == M, O >= min) %>%
+    filter(O == M, O >= min, suspect_hundo==FALSE) %>%
     arrange(desc(actuallyDate)) %>%
     select(all_of(H.cyclamen)) %>%
     D.showtable(cap) %>% J.parkin
 }
 
 D.bowl.mostmaidens <- function(df, cap, min = 2) {  df %>%
-    filter(M >= min) %>%
+    filter(M >= min, suspect_hundo==FALSE) %>%
     arrange(desc(actuallyDate)) %>%
     slice_max(M, n = conf$default_list_length, with_ties = F) %>%
     select(all_of(H.cyclamen)) %>%

@@ -639,6 +639,11 @@ F.batting.us %>% left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of matc
   D.bat.topscorercount("Count of times top scorer in an innings")
 ```
 
+### Most times not out
+```{r most-not-out}
+F.batavg.us %>% D.batavg.NOcount("Most times not-out")
+```
+
 ### Fifty on debut
 'Debut' here means the first recorded innings in the dataset, which may have started
 after a player's actual debut.
@@ -1122,11 +1127,10 @@ F.inningses.them %>%
 
 ### All bowlers have a maiden
 
-All bowlers have a maiden. This includes, currently, a friendly which was 
-played under 100-ball rules in which dots are treated as maidens.
+All bowlers have a maiden.
 
 ```{r all-bowlers-maiden}
-F.inningses.them %>% 
+F.inningses.them %>% filter(suspect_hundo==FALSE) %>%
   left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of match`)) %>% 
   D.inns.allbowlersmaiden("Every bowler has a maiden")
 ```
@@ -1465,6 +1469,19 @@ F.inningses.circle %>%
 F.inningses.circle %>% 
    left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of match`)) %>%
   D.inns.lowhighestscore("Lowest top individual scores")
+```
+
+### Higest nth highest
+```{r highest-nth-highest}
+F.batting.us |> left_join(A.matchfeatures, by=join_by(match_id, `Inns of match`)) |> 
+  filter(us_batting==TRUE, Res!='A') |>  #numbats>10
+  select(match_id, Name, Runs, Date, `Inns of match`, `Fielding Club`) |> 
+  group_by(match_id, `Inns of match`) |> 
+  mutate(runsrnk = min_rank(desc(Runs))) |> ungroup() |> 
+  drop_na(Runs) |> 
+  group_by(runsrnk) |> slice_max(Runs) |> ungroup() |> 
+  select(Rank = runsrnk, Name, Runs, Date, `Fielding Club`) |> kable()
+
 ```
 
 ### Feast or famine
@@ -2434,7 +2451,7 @@ In our matches,
 ```{r manymaidens-inns}
 F.inningses.circle |> left_join(A.matchfeatures) |> drop_na(nummdns) |> 
   filter_out(numbadanaly > 0) |> 
-  filter(nummdns != decimal_overs) |> 
+  filter(nummdns != decimal_overs, suspect_hundo==FALSE) |> 
   slice_max(nummdns, n=conf$default_list_length) |> 
   rename( Maidens = nummdns) |> 
   select(all_of(H.dianthus), Maidens) |> D.showtable("Many maidens")

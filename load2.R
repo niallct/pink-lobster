@@ -121,7 +121,7 @@ K.matches.scores <- K.inns.scores %>%
   pivot_wider(
     id_cols = c(match_id, inns_this_match), 
     names_from = inns_of_match,
-    values_from = c(runs, wickets, score, fullscore, decimal_overs,
+    values_from = c(runs, wickets, score, fullscore, decimal_overs, balls,
                     team_batting_id, team_batting_name, total_extras),
     values_fn = first
   )  %>%
@@ -133,7 +133,8 @@ K.matches.scores <- K.inns.scores %>%
   mutate(`Match Aggregate` = rowSums(pick(starts_with("runs")), na.rm = TRUE),
          match_agg_dec_ovs = rowSums(pick(starts_with("decimal_overs")), na.rm = TRUE),
          `Match Overs` = getOvsFromDecOvs(match_agg_dec_ovs),
-         `Match Aggregate Extras` = rowSums(pick(starts_with("total_extras")), na.rm = TRUE)
+         `Match Aggregate Extras` = rowSums(pick(starts_with("total_extras")), na.rm = TRUE),
+         suspect_hundo = if_any(starts_with("balls"), \(x) !is.na(x)) #TODO fill in overs etc
   )
 # join just the interesting/useful things back again
 K.matches <- K.matches.scores %>% 
@@ -141,7 +142,7 @@ K.matches <- K.matches.scores %>%
          starts_with("team_batting_name"),
          starts_with("decimal_overs"), starts_with("runs"), starts_with("wickets"),
          `Match Aggregate`, match_agg_dec_ovs, `Match Overs`, `Match Aggregate Extras`,
-         `Match Summary`) %>%
+         `Match Summary`, suspect_hundo) %>%
   right_join(K.matches, by = "match_id")
 
 # ==== lookups for clubs and teams ====
@@ -209,7 +210,7 @@ A.resultssummXI <- as_tibble(K.matches %>% filter(is_circle) %>%
   mutate(P = rowSums(select(., -c(Yr, `Our Team`)))) %>%filter(P != 0) %>%
   select(all_of(intersect(H.oxeye.XI, names(.))))
 
-# ==== the winning margin, result calculation - used to look at result_applied_to as well ====
+# ==== the winning margin, result calculation ====
 K.matches <- K.matches %>% mutate(
   Margin = ifelse(inns_this_match == 2 & !is.na(runs_2) & result=="W", case_when(
     runs_1 > runs_2 ~ runs_1 - runs_2,
@@ -223,20 +224,35 @@ K.matches <- K.matches %>% mutate(
     result_applied_to == team_batting_id_2 ~ 2,
     TRUE ~ NA
   ),
-  `Full Result` = ifelse(is.na(Margin), NA, case_when( #TODO check this is actully winning team, fails on ?DLS
+  WinnerByRAT = case_when(
+    is.na(result_applied_to) ~ NA,
+    result_applied_to == team_batting_id_1 ~ team_batting_name_1,
+    result_applied_to == team_batting_id_2 ~ team_batting_name_2,
+    TRUE ~ NA
+  ),
+  WinnerByRuns = case_when(
+    is.na(Margin) ~ NA,
+    runs_1 > runs_2 ~ team_batting_name_1,
+    runs_1 < runs_2 ~ team_batting_name_2,
+    TRUE ~ NA
+  ),
+  discordantWinners = WinnerByRAT != WinnerByRuns,
+  computedResult = case_when(
+    is.na(Margin) ~ NA,
+    discordantWinners == TRUE ~ NA,
     runs_1 > runs_2 ~ 
       paste(team_batting_name_1,"win by", Margin, "runs"),
     runs_1 < runs_2 ~
       paste(team_batting_name_2 ,"win by", Margin, "wickets"),
     TRUE ~ NA
-  )),
-  Result = ifelse(is.na(`Full Result`), Result_, `Full Result`))  # aka `Result Text`
-  #select(match_id, `Match Summary`, `Full Result`, Margin, BatInnsWinner, Result_, result, `Result Text`)
+  ),
+  Result = coalesce(computedResult, Result_)) %>% # aka `Result Text`
+  select(-WinnerByRAT, -WinnerByRuns, -computedResult, -Result_)
 
 # ==== try to complete the no_of_overs data ====
 
 K.matches <- K.matches %>% left_join(A.inferredovers, by = "competition_id") %>%
-  mutate(balls_in_over = coalesce(infer_balls_per_over, 6))
+  mutate(balls_in_over = coalesce(infer_balls_per_over, 6 - suspect_hundo)) # sorry
 
 K.matches <- K.matches %>% rowwise() %>%
   mutate(guess_ovs = max(ceiling(0.2 * decimal_overs_1) / 0.2, 
@@ -244,7 +260,7 @@ K.matches <- K.matches %>% rowwise() %>%
                          0,
                          na.rm = TRUE),
         no_of_overs = na_if(coalesce(no_of_overs, inferred_overs, guess_ovs),0)
-        ) #TODO need ungroup() here?
+        )
 
 #find things where this didn't work: interesting matches with blank no_of_overs
 A.compsnoover <- K.matches %>% drop_na(competition_id) %>%
@@ -258,8 +274,6 @@ if(nrow(A.compsnoover)>0){A.suggestovers <- K.matches %>% filter(competition_id 
     suggest_overs = max(decimal_overs_1)) %>% ungroup() %>% 
   select(competition_id, suggest_overs) %>% distinct()
 write_csv(A.suggestovers, file="output/suggestovers.csv")} else {A.suggestovers <- NA}
-
-
 
 # ==== tidy ground names ====
 # make lookup from the config file
@@ -586,7 +600,7 @@ K.bowling <- K.bowling %>%
   rename(
     innsWkts = W,
     Name = bowler_name,
-    O = overs,
+    O = overs, #TODO for hundo this is balls/dots not overs/maidens, eg match 5792226
     M = maidens,
     R = runs,
     W = wickets,
@@ -602,7 +616,7 @@ K.bowling <- K.bowling %>%
     )),
     Analy = paste(W, R, sep="-"),
     Avg = ifelse(W == 0, NA, avRn(R / W)),
-    BB = getBallsFromOv(O, balls_in_over) + Wd + NB,
+    BB = ifelse(suspect_hundo, O + Wd + NB, getBallsFromOv(O, balls_in_over) + Wd + NB),
     Econ = ifelse(getBallsFromOv(O)==0, NA, avRn(R*balls_in_over/getBallsFromOv(O, balls_in_over))),
     SRx = ifelse(is.na(BB), NA, ifelse( BB == 0, NA, avRn(BB / W) ) ),
     SR = ifelse(is.na(SRx), NA, as.numeric(SRx)),
@@ -659,13 +673,13 @@ K.matchfielders <- K.matchplayers %>% #nb this was .fielding; field dis are per 
 # TODO explore full join to the fielding table, capture TFC
 
 K.allround <- full_join(K.batting %>% filter(innings_number==1),
-                        K.bowling%>% filter(innings_number==1),
+                        K.bowling %>% filter(innings_number==1),
                         by = c("match_id" = "match_id", "batsman_id" = "bowler_id",
-                               "Match Summary", "Date", "Full Result", "Type", "Name", "actuallyDate" ),
+                               "Match Summary", "Date", "Result", "Type", "Name", "actuallyDate" ),
                         keep = F, na_matches = "never", multiple = "first") %>%
   left_join(K.matchfielders %>% select(match_id, player_id, Ct, Std, Capt, "W-K"),
             by=c("match_id", "batsman_id" = "player_id"), keep=F, na_matches= "never" , multiple = "first") %>%
-  select("Match Summary", "Date", "Full Result", "Type", "Name",
+  select("Match Summary", "Date", "Result", "Type", "Name",
          player_id = batsman_id,
          "Ground" = "Ground.x", "Club" = "Batting Club.x", "Team" = "Team.x",
          "Res" = "Res.x",  "Oppo" = "Batting Club.y",
@@ -740,7 +754,7 @@ intf1 <- K.batting %>% select(match_id, `Inns of match`, Runs, Balls, `How Out`,
                                 (Balls > 0 |  (Balls == 0 & Runs == 0 & !`How Out` %in%  c("b", "ct", "lbw")) )  ),
             batsbf = sum(Balls, na.rm = TRUE),
             estInnsBalls = getBallsFromOv(max(Ovs), max(balls_in_over)),
-            bferror = estInnsBalls + max(`No-balls`) - batsbf, #this misfires on: 8-ball over friendlies, wd/nb not rebowled, hundo
+            bferror = estInnsBalls + max(`No-balls`) - batsbf, #this misfires on: 8-ball over friendlies, wd/nb not rebowled
             numbats = sum(!is.na(Runs)),
             numbowled = sum(`How Out`=="b", na.rm=TRUE),
             numcaught = sum(`How Out`=="ct", na.rm=TRUE),
@@ -905,7 +919,7 @@ A.missingovsbutbowler <- F.inningses.circle %>% left_join(A.matchfeatures, by=jo
 # find league grounds not in the tidy grounds config file
 A.unnamedgrounds <- anti_join(K.matches |> filter(is_sphere) |> select(ground_id) ,
           A.tidygrounds |> select(ground_id), by=join_by(ground_id)) |> drop_na() |> distinct()
-# balls faced discordance - this misfires on: 8-ball over friendlies, wd/nb not rebowled, hundo #TODO fix
+# balls faced discordance - this misfires on: 8-ball over friendlies, wd/nb not rebowled #TODO fix
 A.bad.ballsfacederror <- F.inningses.circle %>% left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of match`)) %>% 
   filter(batsbf>0, estInnsBalls > 0, abs(bferror)>8)  |> 
   select(match_id, `Inns of match`, batsbf, estInnsBalls, bferror)
