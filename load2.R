@@ -285,13 +285,15 @@ K.matches <- K.matches %>%
   left_join(A.our_ground_lookup, by = "ground_id") %>%
   left_join(A.tidygrounds, by = "ground_id") %>%
   mutate(Ground = coalesce(ground_nickname, village_name, Ground),
-         Place = case_when(
+         Place = as.factor(case_when(
+           !is.na(ground_nickname)     ~ ground_nickname, 
+           #!is_circle ~ NA, # consider this to use Place for our games only
            is.na(ground_id) & is.na(home_club_id) ~ "Other", # or shld be NA?
            is.na(ground_id) & home_club_id==conf$club_of_interest ~ "Home",
            is.na(ground_id) & home_club_id!=conf$club_of_interest ~ "Other",
-           !is.na(ground_nickname)     ~ ground_nickname, 
-           TRUE             ~ "Other"
-         )) %>%
+           # home_club_id==conf$club_of_interest ~ "Home", # ie nominal 'home' but at misc grounds
+           TRUE             ~ "Other" 
+         ))) %>%
   select(-village_name, -ground_nickname)
 
 # ==== unstack the player data, pluck captains and keepers ====
@@ -916,9 +918,13 @@ A.missing.overs <- K.matches |> filter(result!="A" & (decimal_overs_1 ==0 | deci
 A.missingovsbutbowler <- F.inningses.circle %>% left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of match`)) %>%
   filter(is.na(no_of_overs), !is.na(numovsbwld), numovsbwld > 0) |> 
   summarise(.by=match_id, maxovsbwld = max(numovsbwld))
+A.discordantResults <- F.matches.circle |> filter(discordantWinners==TRUE) |> 
+  select(match_id, Date, `Match Summary`, Result)
 # find league grounds not in the tidy grounds config file
 A.unnamedgrounds <- anti_join(K.matches |> filter(is_sphere) |> select(ground_id) ,
           A.tidygrounds |> select(ground_id), by=join_by(ground_id)) |> drop_na() |> distinct()
+A.homebutnothome <- K.matches |> filter(home_club_id==conf$club_of_interest, Place %in% c("Home", "Other") ) |> 
+  select(match_id, Date, `Match Summary`, Place, Ground, ground_id)
 # balls faced discordance - this misfires on: 8-ball over friendlies, wd/nb not rebowled #TODO fix
 A.bad.ballsfacederror <- F.inningses.circle %>% left_join(A.matchfeatures, by=join_by(`match_id`, `Inns of match`)) %>% 
   filter(batsbf>0, estInnsBalls > 0, abs(bferror)>8)  |> 

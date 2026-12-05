@@ -10,7 +10,6 @@
 - Captain playing not in their own XI
 = fix player duplications
 - longest run wins but no fifty
-- sort home matches at strange grounds
 
 ## acs123:
                 own team  O M R W                    Opp tot   Ct
